@@ -25,6 +25,9 @@ services:
       USE_X_ACCEL_REDIRECT: "True"
     volumes:
       - media:/app/media
+    networks:
+      - default
+      - webproxy
     depends_on:
       db:
         condition: service_healthy
@@ -39,6 +42,9 @@ services:
       MIGRER_AU_DEMARRAGE: "0"
     # E-mails de notification (toutes les minutes), statuts de congé et purge (une fois par jour)
     command: python manage.py planificateur
+    networks:
+      - default
+      - webproxy
     depends_on:
       web:
         condition: service_healthy
@@ -57,6 +63,11 @@ services:
     depends_on:
       web:
         condition: service_healthy
+
+networks:
+  webproxy:
+    external: true
+    name: msp_ged-v25-git_webproxy
 
 volumes:
   pgdata:
