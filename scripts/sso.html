@@ -58,27 +58,32 @@
   }
 
   function ouvrirSessionShare(identifiant, motDePasse) {
+    // Renvoie une promesse : il faut ATTENDRE la fin de la requête avant de rediriger,
+    // sinon le navigateur l'annule au déchargement de la page et la session Share ne s'ouvre pas.
     try {
       var corps = 'username=' + encodeURIComponent(identifiant) +
                   '&password=' + encodeURIComponent(motDePasse) +
                   '&success=' + encodeURIComponent('/share/page/') +
                   '&failure=' + encodeURIComponent('/share/page/?error=true');
-      fetch('/share/page/dologin', {
+      return fetch('/share/page/dologin', {
         method: 'POST',
         credentials: 'include',
         redirect: 'manual',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: corps
       }).catch(function () {});
-    } catch (e) {}
+    } catch (e) { return Promise.resolve(); }
   }
 
   function connecter(c) {
     try {
       if (!c || typeof c.ticket !== 'string' || c.ticket.indexOf('TICKET') !== 0 || !c.identifiant) return retour();
       localStorage.setItem('ticket-ECM', c.ticket);
-      if (c.mot_de_passe) ouvrirSessionShare(c.identifiant, c.mot_de_passe);
-      location.replace(cibleSure(c.suivant));
+      var ouverture = c.mot_de_passe ? ouvrirSessionShare(c.identifiant, c.mot_de_passe) : Promise.resolve();
+      // On attend la session Share (au plus 3 s) avant de rejoindre le workspace.
+      Promise.race([ouverture, new Promise(function (res) { setTimeout(res, 3000); })]).then(function () {
+        location.replace(cibleSure(c.suivant));
+      });
     } catch (e) {
       retour();
     }
