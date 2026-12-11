@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connexion à la GED…</title>
+<style>
+  body{margin:0;display:grid;place-items:center;height:100vh;background:#f3f5f4;font-family:sans-serif;color:#4b5a53}
+  .carte{text-align:center}
+  .points{display:flex;gap:6px;justify-content:center;margin-bottom:14px}
+  .points div{width:12px;height:12px;border-radius:50%;background:#0d6b4f;animation:b .6s infinite alternate}
+  .points div:nth-child(2){animation-delay:.2s}.points div:nth-child(3){animation-delay:.4s}
+  @keyframes b{from{opacity:1;transform:translateY(0)}to{opacity:.15;transform:translateY(-8px)}}
+</style>
+</head>
+<body>
+<div class="carte"><div class="points"><div></div><div></div><div></div></div>Connexion à la GED en cours…</div>
+<script>
+/*
+ * Page passe-relai de la connexion unique ERP → GED MSP.
+ *
+ * L'ERP ouvre cette page dans le cadre du module « GED MSP » (ou dans un nouvel onglet).
+ * La page contacte la fenêtre de l'ERP (postMessage), reçoit le ticket Alfresco et le mot de
+ * passe jetable du compte provisionné, puis :
+ *   1. écrit le ticket dans localStorage (« ticket-ECM ») — le workspace ADF s'en sert pour
+ *      authentifier les appels API, la page de connexion n'apparaît plus ;
+ *   2. ouvre en arrière-plan la session Alfresco Share (formulaire dologin), partagée au
+ *      niveau du navigateur — le bouton « Voir le dashboard » arrive connecté ;
+ *   3. redirige vers le workspace (ou la cible demandée par l'ERP).
+ *
+ * Sécurité : les identifiants ne passent jamais dans l'URL ; seuls les messages venant des
+ * origines déclarées dans SSO_ORIGINS sont acceptés. Sans réponse valide, on retombe sur le
+ * workspace classique (page de connexion).
+ */
+(function () {
+  // Origines de l'ERP autorisées à transmettre des identifiants (adapter au déploiement).
+  var SSO_ORIGINS = [
+    'http://212.47.79.112:8086',
+    'https://212.47.79.112:8444',
+    'http://212.47.79.112:8085',
+    'https://212.47.79.112:8443',
+    'http://212.47.79.112:8092',
+    'https://212.47.79.112:8452'
+  ];
+  var DELAI_ATTENTE = 6000;
+
+  function retour() {
+    // Sans identifiants valables : le workspace classique, avec sa page de connexion.
+    location.replace('/');
+  }
+
+  function cibleSure(suivant) {
+    // La redirection reste locale à ce serveur (pas de renvoi vers un site tiers).
+    if (typeof suivant === 'string' && suivant.charAt(0) === '/' && suivant.charAt(1) !== '/') return suivant;
+    return '/';
+  }
+
+  function ouvrirSessionShare(identifiant, motDePasse) {
+    try {
+      var corps = 'username=' + encodeURIComponent(identifiant) +
+                  '&password=' + encodeURIComponent(motDePasse) +
+                  '&success=' + encodeURIComponent('/share/page/') +
+                  '&failure=' + encodeURIComponent('/share/page/?error=true');
+      fetch('/share/page/dologin', {
+        method: 'POST',
+        credentials: 'include',
+        redirect: 'manual',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: corps
+      }).catch(function () {});
+    } catch (e) {}
+  }
+
+  function connecter(c) {
+    try {
+      if (!c || typeof c.ticket !== 'string' || c.ticket.indexOf('TICKET') !== 0 || !c.identifiant) return retour();
+      localStorage.setItem('ticket-ECM', c.ticket);
+      if (c.mot_de_passe) ouvrirSessionShare(c.identifiant, c.mot_de_passe);
+      location.replace(cibleSure(c.suivant));
+    } catch (e) {
+      retour();
+    }
+  }
+
+  // Les identifiants arrivent par message de la fenêtre ERP ; on signale d'abord qu'on écoute.
+  var termine = false;
+  var minuterie = setTimeout(function () { if (!termine) retour(); }, DELAI_ATTENTE);
+
+  window.addEventListener('message', function (ev) {
+    if (termine) return;
+    if (SSO_ORIGINS.indexOf(ev.origin) === -1) return;
+    var donnees = ev.data;
+    if (!donnees || donnees.type !== 'erp-ged-sso') return;
+    termine = true;
+    clearTimeout(minuterie);
+    connecter(donnees);
+  });
+
+  var partenaire = (window.parent && window.parent !== window) ? window.parent : window.opener;
+  if (!partenaire) {
+    retour();
+  } else {
+    try { partenaire.postMessage({ type: 'ged-sso-pret' }, '*'); } catch (e) { retour(); }
+  }
+})();
+</script>
+</body>
+</html>
